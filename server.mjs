@@ -9,14 +9,14 @@ const MIN = 60_000, HOUR = 60 * MIN;
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json; charset=utf-8', webmanifest: 'application/manifest+json', png: 'image/png' };
 /** Kun disse kilder kan hentes gennem serveren: [begyndelsen af adressen, hvor længe svaret gælder]. */
 const SOURCES = [
-  ['https://opendataapi.dmi.dk/v1/forecastedr/collections/', HOUR],
+  ['https://opendataapi.dmi.dk/v1/forecastedr/collections/', 3 * HOUR],
   ['https://api.open-meteo.com/v1/forecast?', 2 * HOUR],
   ['https://marine-api.open-meteo.com/v1/marine?', 2 * HOUR],
   ['https://opendata-download-metfcst.smhi.se/api/category/snow1g/', HOUR / 2],
   ['https://api.met.no/weatherapi/locationforecast/2.0/complete?', HOUR / 2],
   ['https://niord.dma.dk/rest/public/v1/messages?', 10 * MIN],
 ];
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; manifest-src 'self'; font-src 'self' data:; " +
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.open-meteo.com https://marine-api.open-meteo.com https://opendataapi.dmi.dk; manifest-src 'self'; font-src 'self' data:; " +
   "img-src 'self' data: https://tile.openstreetmap.org https://tiles.openseamap.org https://ows.emodnet-bathymetry.eu; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const digest = v => createHash('sha256').update(String(v)).digest(), same = (a, b) => timingSafeEqual(digest(a), digest(b));
 const loginPage = wrong => `<!DOCTYPE html><html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sejlads</title><link rel="icon" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png">
@@ -25,32 +25,40 @@ const loginPage = wrong => `<!DOCTYPE html><html lang="da"><head><meta charset="
 class Bad extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 
 const kind = n => n === 30 ? 'Fiskeskib' : n === 36 ? 'Sejlbåd' : n === 37 ? 'Motorbåd' : [31, 32, 52].includes(n) ? 'Slæbebåd' : n === 35 ? 'Orlogsfartøj' : n === 50 ? 'Lodsbåd' : n === 51 ? 'Redningsfartøj'
-  : n >= 40 && n < 50 ? 'Hurtigfærge' : n >= 60 && n < 70 ? 'Passagerskib' : n >= 70 && n < 80 ? 'Fragtskib' : n >= 80 && n < 90 ? 'Tankskib' : 'Skib';
+  : n === 33 ? 'Uddybningsfartøj' : n === 34 ? 'Dykkerfartøj' : n === 53 ? 'Havnefartøj' : n === 55 ? 'Politi eller myndighed' : n === 58 ? 'Hospitalsskib' : n >= 40 && n < 50 ? 'Hurtigfærge' : n >= 60 && n < 70 ? 'Passagerskib' : n >= 70 && n < 80 ? 'Fragtskib' : n >= 80 && n < 90 ? 'Tankskib' : 'Skib';
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const word = v => { const t = String(v ?? '').replace(/[@\u0000-\u001f]/g, '').trim().slice(0, 60); return t || undefined; };
+/** Alt det øvrige, skibet selv har sendt. Tomme felter udelades. */
+const facts = p => ({ mmsi: String(p.mmsi), imo: num(p.imo) > 1e6 ? p.imo : undefined, callsign: word(p.callsign), flag: /^[A-Z]{2}$/.test(p.flag) ? p.flag : undefined, code: num(p.type) || undefined, beam: num(p.beam) || undefined, draught: num(p.draught) || undefined,
+  bow: num(p.to_bow) || undefined, stern: num(p.to_stern) || undefined, dest: word(p.destination), eta: /^\d\d-\d\d \d\d:\d\d$/.test(p.eta) ? p.eta : undefined, status: num(p.nav_status) ?? undefined, cog: num(p.cog) ?? undefined, heading: num(p.heading) ?? undefined, small: /ClassB|StaticDataReport/.test(p.msg_type) || undefined, src: p.source === 'aishub' ? 'AISHub' : word(p.source) && 'Open Waters' });
 /** Svaret fra Open Waters (GeoJSON) til appens form. Felter, der mangler, er ukendte og gættes ikke. */
 export function readShips(body) {
   if (!Array.isArray(body?.features)) throw new Error('Uventet svar fra Open Waters');
   return body.features.flatMap(f => {
     const p = f?.properties ?? {}, [lon, lat] = (f?.geometry?.coordinates ?? []).map(num), t = Date.parse(p.position_at), sog = num(p.sog);
     if (!p.mmsi || (p.kind && p.kind !== 'vessel') || lat == null || lon == null || Math.abs(lat) > 90 || Math.abs(lon) > 180 || !Number.isFinite(t)) return [];
-    return [{ id: String(p.mmsi), name: String(p.name ?? '').trim() || `MMSI ${p.mmsi}`, kind: kind(num(p.type)), length: Math.round(num(p.length) ?? 0), lat, lon, knots: sog ?? 0, course: num(p.cog) ?? num(p.heading) ?? 0, t, ...(sog === null ? { vague: true } : {}) }];
+    return [{ id: String(p.mmsi), name: String(p.name ?? '').trim() || `MMSI ${p.mmsi}`, kind: kind(num(p.type)), length: Math.round(num(p.length) ?? 0), lat, lon, knots: sog ?? 0, course: num(p.cog) ?? num(p.heading) ?? 0, t, info: facts(p), ...(sog === null ? { vague: true } : {}) }];
   });
 }
 
-export function createWeb({ password = '', aisToken = '', contact: owner = '', fetcher = fetch, now = Date.now, dir = new URL('./public/', import.meta.url) }) {
+export function createWeb({ password = '', aisToken = '', contact: owner = '', pause = 1100, fetcher = fetch, now = Date.now, dir = new URL('./public/', import.meta.url) }) {
   const contact = owner.replace(/[^\x21-\x7e]/g, ''); // kun tegn, der må stå i en forespørgsel
   const files = new Map(readdirSync(dir).map(n => { const data = readFileSync(new URL(n, dir)), type = TYPES[n.split('.').pop()] ?? 'application/octet-stream'; return [`/${n}`, { type, data, zip: /png$/.test(n) ? null : gzipSync(data) }]; }));
   // Samme spørgsmål stilles kun én gang, uanset hvor mange der bruger appen.
   const kept = new Map(); let bytes = 0;
   const forget = k => { const o = kept.get(k); if (o) { bytes -= o.size; kept.delete(k); } };
+  // DMI svarer "Server is busy" ved flere kald i sekundet, så de stilles i kø.
+  let line = Promise.resolve(), waiting = 0;
+  const turn = async f => { if (waiting > 40) throw new Bad(429, 'DMI har travlt'); waiting++; const mine = line.then(f).finally(() => { waiting--; }); line = mine.catch(() => {}).then(() => new Promise(r => setTimeout(r, pause))); return mine; };
   async function get(url) {
     const src = SOURCES.find(s => url.startsWith(s[0])); if (!src || new URL(url).href.length > 4000) throw new Bad(403, 'Kilden er ikke tilladt');
     const old = kept.get(url); if (old && now() - old.at < src[1]) return old.got;
     forget(url);
     const o = { at: now(), size: 0 };
     o.got = (async () => {
-      const r = await fetcher(url, { signal: AbortSignal.timeout(30_000), headers: { 'User-Agent': `Sejlads/1.0 ${contact || 'dk.skjaerven.sejlads'}`, Accept: 'application/json' } });
-      if (!r.ok) throw new Bad(502, `Kilden svarede ${r.status}`);
+      const ask = () => fetcher(url, { signal: AbortSignal.timeout(30_000), headers: { 'User-Agent': `Sejlads/1.0 ${contact || 'dk.skjaerven.sejlads'}`, Accept: 'application/json' } });
+      const r = await (url.startsWith(SOURCES[0][0]) ? turn(ask) : ask());
+      if (!r.ok) throw new Bad(r.status === 429 ? 429 : 502, `Kilden svarede ${r.status}`);
       const raw = Buffer.from(await r.arrayBuffer()); if (raw.length > 12e6) throw new Bad(502, 'Svaret er for stort');
       const zip = gzipSync(raw); if (kept.get(url) === o) { o.size = zip.length; bytes += zip.length; while (bytes > 60e6) forget(kept.keys().next().value); } return zip;
     })();
@@ -86,13 +94,9 @@ export function createWeb({ password = '', aisToken = '', contact: owner = '', f
   }
   /** Spørger hver kilde om et sted i Øresund og viser, om svaret kan bruges. */
   async function check() {
-    const day = new Date(Math.floor(now() / 864e5) * 864e5), iso = d => d.toISOString().slice(0, 19) + 'Z', time = `${iso(day)}/${iso(new Date(+day + 864e5))}`, dmi = 'https://opendataapi.dmi.dk/v1/forecastedr/collections/', json = async u => JSON.parse(gunzipSync(await get(u)));
-    const cube = (c, names) => json(`${dmi}${c}/cube?bbox=12.5,55.75,12.75,56&crs=crs84&parameter-name=${names}&datetime=${time}`).then(b => { const n = Object.values(b.ranges ?? {})[0]?.values?.filter(v => typeof v === 'number').length; if (!n) throw new Error('tomt svar'); return `${n} tal`; });
+    const json = async u => JSON.parse(gunzipSync(await get(u)));
     const count = (list, word) => { if (!Array.isArray(list)) throw new Error('uventet svar'); return `${list.length} ${word}`; };
     const all = [
-      ['Vind i Danmark (DMI)', () => cube('wam_dw', 'wind-speed,wind-dir')], ['Strøm i Danmark (DMI)', () => cube('dkss_idw', 'current-u,current-v')],
-      ['Vind i Europa (Open-Meteo)', async () => count((await json('https://api.open-meteo.com/v1/forecast?wind_speed_unit=ms&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&timeformat=unixtime&forecast_days=3&latitude=39.50&longitude=2.60')).hourly?.wind_speed_10m, 'timer')],
-      ['Bølger i Europa (Open-Meteo)', async () => count((await json('https://marine-api.open-meteo.com/v1/marine?hourly=wave_height,wave_direction,ocean_current_velocity,ocean_current_direction&timeformat=unixtime&forecast_days=3&latitude=39.50&longitude=2.60')).hourly?.wave_height, 'timer')],
       ['Vind fra Sverige (SMHI)', async () => count((await json('https://opendata-download-metfcst.smhi.se/api/category/snow1g/version/1/geotype/point/lon/12.60/lat/55.90/data.json')).timeSeries, 'tidspunkter')],
       ['Vind fra Norge (MET Norge)', async () => count((await json('https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=55.90&lon=12.60')).properties?.timeseries, 'tidspunkter')],
       ['Advarsler (Søfartsstyrelsen)', async () => count(await json('https://niord.dma.dk/rest/public/v1/messages?lang=da&domain=niord-nw&domain=niord-fe'), 'advarsler')],
@@ -100,7 +104,7 @@ export function createWeb({ password = '', aisToken = '', contact: owner = '', f
     ];
     const rows = await Promise.all(all.map(async ([name, f]) => { try { return [name, true, await f()]; } catch (e) { return [name, false, String(e.message)]; } })), esc = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), bad = rows.filter(x => !x[1]).length;
     return `<!DOCTYPE html><html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tjek af Sejlads</title><style>body{margin:0;background:#EDF2F5;color:#10263B;font:17px/1.45 system-ui,sans-serif;padding:20px}main{max-width:560px;margin:auto}h1{font-size:24px}ul{list-style:none;margin:0;padding:0 16px;background:#fff;border-radius:16px}li{padding:12px 0;border-top:1px solid #D8E1E8}li:first-child{border:0}b{color:#1F6B3B}.x b{color:#B4231C}small{display:block;color:#4C6375;font-size:15px;overflow-wrap:anywhere}a{color:#0B4F7D;font-weight:600}</style></head>
-<body><main><h1>${bad ? `${bad} af ${rows.length} kilder svarer ikke rigtigt` : 'Alle kilder svarer'}</h1><ul>${rows.map(([n, k, t]) => `<li${k ? '' : ' class="x"'}><b>${k ? 'Virker' : 'Fejl'}</b> ${n}<small>${esc(t)}</small></li>`).join('')}</ul><p><a href="/">Åbn appen</a></p></main></body></html>`;
+<body><main data-bad="${bad}"><h1>Tjekker kilderne</h1><ul>${rows.map(([n, k, t]) => `<li${k ? '' : ' class="x"'}><b>${k ? 'Virker' : 'Fejl'}</b> ${n}<small>${esc(t)}</small></li>`).join('')}</ul><p><a href="/">Åbn appen</a></p></main><script src="/tjek.js"></script></body></html>`;
   }
   // Fælles adgangskode. Cookien er en underskrift og ikke selve koden, og den dør, når koden skiftes.
   const pass = password && createHmac('sha256', password).update('sejlads-adgang').digest('hex'); let tries = [];
