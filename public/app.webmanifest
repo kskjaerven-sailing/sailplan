@@ -1,0 +1,1 @@
+{ "name": "Sejlads", "short_name": "Sejlads", "lang": "da", "start_url": "/", "display": "standalone", "background_color": "#ffffff", "theme_color": "#ffffff", "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }] }

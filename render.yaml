@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: sejlads
+    runtime: node
+    region: frankfurt
+    plan: free
+    buildCommand: "true"
+    startCommand: node server.mjs
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: PASSWORD
+        sync: false
+      - key: CONTACT
+        sync: false
