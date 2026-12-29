@@ -74,6 +74,11 @@ export const TOP = [["azzam","AZZAM",180.6,"36-37"],["fulk-al-salamah","FULK AL 
 /** Mange skibe deler navn, så længden skal også passe. */
 export const isTop = ([, name, length], s) => { const f = t => t.toUpperCase().replace(/[^A-Z0-9]/g, ''), a = f(s.name), b = f(name); return (a === b || (b.length >= 9 && a.startsWith(b))) && (s.length ? Math.abs(s.length - length) <= Math.max(6, length * 0.08) : b.length >= 9); };
 
+/** Her ledes der efter skyggeflåden, i den rækkefølge: [syd, vest, nord, øst]. Kyster og skibsruter, for midt på oceanerne er der ingen modtagere. */
+export const WATERS = [[54, 8, 58.5, 16], [53.5, 16, 60.8, 30.5], [50.5, -2, 62, 8], [43, -11, 51, 0], [35, -11, 43, -5], [35, -5, 44.5, 10], [30, 10, 46, 20], [30, 20, 41, 37], [40.5, 27, 47.5, 42], [62, 4, 72, 42], [12, 32, 30, 44], [22, 47, 31, 62], [10, 43, 16, 54], [27, -19, 36, -5], [8, 62, 24, 78], [-2, 95, 8, 106], [0, 102, 23, 122], [23, 116, 42, 132], [30, 130, 46, 146], [5, 76, 16, 90], [15, 80, 23, 95], [18, -98, 31, -80], [8, -85, 27, -59], [-5, -6, 7, 14], [5, -20, 27, -12], [-36, 14, -28, 34], [25, -82, 45, -64], [-11, 105, 2, 125], [-25, -48, -1, -34]];
+/** Deler et område i så få felter som muligt, der hver især må spørges på i ét kald. */
+export const cells = ([s, w, n, e], room) => { const rows = Math.ceil((n - s) / Math.sqrt(room)), h = (n - s) / rows, cols = Math.ceil((e - w) * h / room), b = (e - w) / cols, r = v => Math.round(v * 1000) / 1000; return Array.from({ length: rows * cols }, (_, i) => { const y = Math.floor(i / cols), x = i % cols; return [r(s + y * h), r(w + x * b), r(s + (y + 1) * h), r(w + (x + 1) * b)]; }); };
+
 export function createWeb({ password = '', aisToken = '', contact: owner = '', pause = 1100, fetcher = fetch, now = Date.now, dir = new URL('./public/', import.meta.url) }) {
   const contact = owner.replace(/[^\x21-\x7e]/g, ''); // kun tegn, der må stå i en forespørgsel
   const files = new Map(readdirSync(dir).map(n => { const data = readFileSync(new URL(n, dir)), type = TYPES[n.split('.').pop()] ?? 'application/octet-stream'; return [`/${n}`, { type, data, zip: /png$/.test(n) ? null : gzipSync(data) }]; }));
@@ -184,6 +189,24 @@ export function createWeb({ password = '', aisToken = '', contact: owner = '', p
     work(); for (let i = 0; i < 40 && (!known() || (i < 8 && !top.size && left().length)); i++) await rest(Math.min(200, pause)); await Promise.race([lists(), rest(1000)]);
     return { ships: [...top].flatMap(([id, mmsi]) => { const s = met.get(mmsi); return s ? [{ ...mark(s), top: id }] : []; }), missing: TOP.map(x => x[0]).filter(id => !top.has(id) && gone.has(id)), left: left().length };
   }
+  // Skyggeflåden i hele verden. Ét felt ad gangen, og kun mens nogen kigger. Kun skibe fra listen gemmes.
+  const CELLS = WATERS.flatMap(a => cells(a, ROOM)), dark = new Map(); let nosy = -Infinity, spot = 0, lap = -Infinity, lapped = false, scanning = null;
+  const scan = () => scanning ??= (async () => {
+    let bad = 0; await lists();
+    while (list && now() - nosy < 2 * MIN && bad < 5) {
+      if (spot >= CELLS.length) { spot = 0; lapped = true; lap = now(); }
+      if (lapped && spot === 0 && now() - lap < 10 * MIN) return;
+      try { for (const s of readShips((await look(`?bbox=${CELLS[spot].join()}&type=70-89&max_age=30m&kind=vessel`, MIN, 10, 'felt')) ?? { features: [] })) { const m = mark(s); if (m.listed) { dark.set(s.id, m); meet([s]); } } spot++; bad = 0; }
+      catch (e) { if (e.status !== 429) { console.error('Skyggeflåden, felt:', e.message); if (++bad % 2 === 0) spot++; } await rest(pause * 4); }
+      await rest(pause);
+    }
+  })().finally(() => { scanning = null; });
+  async function shadow() {
+    if (!contact) throw new Bad(501, 'AIS er ikke sat til'); nosy = now(); for (const s of fleet.values()) { const m = mark(s), o = dark.get(s.id); if (m.listed && (!o || s.t > o.t)) dark.set(s.id, m); }
+    scan(); await Promise.race([lists(), rest(6000)]); if (list && !dark.size && !lapped) await rest(Math.min(1500, pause * 2));
+    for (const [id, s] of dark) if (now() - s.t > 24 * HOUR || !mark({ ...s, listed: undefined }).listed) dark.delete(id); // for gammel, eller taget af listen igen
+    return { ships: [...dark.values()], left: lapped ? 0 : CELLS.length - spot, total: CELLS.length, list: listState() };
+  }
   /** Alt om ét skib og dets spor det seneste døgn. */
   async function vessel(q) {
     if (!contact) throw new Bad(501, 'AIS er ikke sat til'); const id = q.get('mmsi') ?? ''; if (!/^\d{9}$/.test(id)) throw new Bad(400, 'MMSI skal have ni cifre');
@@ -246,6 +269,7 @@ export function createWeb({ password = '', aisToken = '', contact: owner = '', p
       if (u.pathname === '/api/skibe') return send(200, TYPES.json, await ships(u.searchParams).then(l => JSON.stringify({ ships: l, list: listState() })));
       if (u.pathname === '/api/find') return send(200, TYPES.json, JSON.stringify(await find(u.searchParams)));
       if (u.pathname === '/api/top') return send(200, TYPES.json, JSON.stringify(await best(u.searchParams)));
+      if (u.pathname === '/api/skygge') return send(200, TYPES.json, JSON.stringify(await shadow()));
       if (u.pathname === '/api/skib') return send(200, TYPES.json, JSON.stringify(await vessel(u.searchParams)));
       if (u.pathname === '/tjek') return send(200, TYPES.html, await check(), { 'Content-Security-Policy': CSP });
       const f = files.get(u.pathname === '/' ? '/index.html' : u.pathname); if (!f) throw new Bad(404, 'Findes ikke');
