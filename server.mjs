@@ -69,6 +69,11 @@ export const aisNames = raw => {
   return [...new Set([long(bare), short(bare), long(t)])].map(s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
 };
 
+/** Top 10-skibe, der kan ventes på AIS: [id, navn på AIS, længde, type at lede efter først]. Lavet af app/map/build.mjs ud fra top10-data.ts. */
+export const TOP = [["azzam","AZZAM",180.6,"36-37"],["fulk-al-salamah","FULK AL SALAMAH",164,"36-37"],["eclipse","ECLIPSE",162.5,"36-37"],["dubai","DUBAI",162,"36-37"],["blue","BLUE",160,"36-37"],["dilbar","DILBAR",156,"36-37"],["al-said","AL SAID",155,"36-37"],["prince-abdulaziz","PRINCE ABDULAZIZ",147,"36-37"],["opera","OPERA",146.4,"36-37"],["el-mahrousa","EL MAHROUSA",145.7,"36-37"],["nord","NORD",142,"36-37"],["dragonfly","DRAGONFLY",142,"36-37"],["yas","YAS",141,"36-37"],["scheherazade","SCHEHERAZADE",140,"36-37"],["solaris","SOLARIS",139.7,"36-37"],["crescent","CRESCENT",135.5,"36-37"],["flying-fox","FLYING FOX",136,"36-37"],["rising-sun","RISING SUN",138,"36-37"],["serene","SERENE",134,"36-37"],["foners","FONERS",41.5,"36-37"],["world-is-not-enough","WORLD IS NOT ENOUGH",42.4,"36-37"],["galeocerdo","GALEOCERDO",36,"36-37"],["ermis2","ERMIS",37.5,"36-37"],["silver-fast","SILVER FAST",77,"36-37"],["octopus","OCTOPUS",126.2,"36-37"],["ulysses","ULYSSES",116.1,"36-37"],["luna","LUNA",115,"36-37"],["le-grand-bleu","LE GRAND BLEU",112.8,"36-37"],["andromeda","ANDROMEDA",107.4,"36-37"],["arctic-p","ARCTIC P",87.6,"36-37"],["pacific","PACIFIC",85.2,"36-37"],["legend","LEGEND",77.4,"36-37"],["la-datcha","LA DATCHA",77,"36-37"],["yersin","YERSIN",76.6,"36-37"],["planet-nine","PLANET NINE",73.2,"36-37"],["ragnar","RAGNAR",68.2,"36-37"],["oe-corinthian","ORIENT EXPRESS CORIN",220,""],["club-med-2","CLUB MED 2",194,""],["wind-surf","WIND SURF",188,""],["golden-horizon","GOLDEN HORIZON",162.2,""],["sea-cloud-spirit","SEA CLOUD SPIRIT",138,""],["neoliner-origin","NEOLINER",136,""],["royal-clipper","ROYAL CLIPPER",134,""],["koru","KORU",127,"36-37"],["sedov","SEDOV",117.5,""],["black-pearl","BLACK PEARL",106.7,"36-37"],["eos","EOS",92.9,"36-37"],["sea-eagle-ii","SEA EAGLE II",81,"36-37"],["maltese-falcon","MALTESE FALCON",88,"36-37"],["athena","ATHENA",90,"36-37"],["aquijo","AQUIJO",86,"36-37"],["sybaris","BADIS",70,"36-37"],["vertigo","VERTIGO",67.2,"36-37"],["hetairos","HETAIROS",66.7,"36-37"],["m5","M5",75.2,"36-37"],["malizia","MALIZIA",18.3,""],["msc-irina","MSC IRINA",399.9,""],["cma-notre-dame","CMA CGM NOTRE DAME",399.9,""],["oocl-piraeus","OOCL PIRAEUS",399.9,""],["oocl-wisdom","OOCL WISDOM",399.9,""],["one-innovation","ONE INNOVATION",399.95,""],["msc-tessa","MSC TESSA",399.9,""],["ever-alot","EVER ALOT",399.9,""],["hmm-algeciras","HMM ALGECIRAS",399.9,""],["msc-gulsun","MSC GULSUN",399.9,""],["berlin-express","BERLIN EXPRESS",399.9,""],["cma-jacques-saade","CMA CGM JACQUES",399.9,""],["oocl-hong-kong","OOCL HONG KONG",399.9,""],["ever-given","EVER GIVEN",399.9,""],["msc-oscar","MSC OSCAR",395.4,""],["madrid-maersk","MADRID MAERSK",399,""],["mc-kinney","MAERSK MC-KINNEY",399,""],["emma-maersk","EMMA MAERSK",397.7,""],["gudrun-maersk","GUDRUN MAERSK",367.3,""],["berlin-maersk","BERLIN MAERSK",351,""],["ane-maersk","ANE MAERSK",350,""],["pearl-seaways","PEARL SEAWAYS",178,""],["crown-seaways","CROWN SEAWAYS",170,""],["dannebrog","DANNEBROG",78.4,""],["danmark","DANMARK",77,""],["icon","ICON OF THE SEAS",364.8,""],["star","STAR OF THE SEAS",364.8,""],["legend-seas","LEGEND OF THE SEAS",364.8,""],["wonder","WONDER OF THE SEAS",362,""],["allure","ALLURE OF THE SEAS",360,""],["oasis","OASIS OF THE SEAS",360,""],["msc-world-america","MSC WORLD AMERICA",333.3,""],["msc-world-europa","MSC WORLD EUROPA",333.3,""],["disney-adventure","DISNEY ADVENTURE",340.7,""],["harmony","HARMONY OF THE SEAS",362.1,""],["arvia","ARVIA",344.5,"60-69"],["symphony","SYMPHONY OF THE SEAS",361,""],["aidanova","AIDANOVA",337,""],["qm2","QUEEN MARY 2",345,""],["polar-star","POLAR STAR",122,""],["xue-long-2","XUE LONG 2",122.5,""],["attenborough","SIR DAVID ATTENBOROU",128.9,""],["polarstern","POLARSTERN",117.9,""],["nuyina","NUYINA",160.3,""],["healy","HEALY",128,""],["agulhas-ii","S.A.AGULHAS",134,""],["arktika","ARKTIKA",173.3,""],["50-let-pobedy","50 LET POBEDY",159.6,""],["stena-germanica","STENA GERMANICA",240,""],["viking-libra","VIKING LIBRA",239,""],["laura-maersk","LAURA MAERSK",172,""],["basto-electric","BASTO ELECTRIC",139.2,""],["china-zorrilla","CHINA ZORRILLA",130,""],["ningyuan-dian-kun","NING YUAN DIAN KUN",127.8,""],["cosco-green-water-01","COSCO GREEN WATER",119.8,""],["aurora","AURORA AF",111,""],["tycho-brahe","TYCHO BRAHE",111,""],["hydra","HYDRA",82.4,"60-69"],["yara-birkeland","YARA BIRKELAND",80,""],["ellen","ELLEN",59.4,"60-69"]];
+/** Mange skibe deler navn, så længden skal også passe. */
+export const isTop = ([, name, length], s) => { const f = t => t.toUpperCase().replace(/[^A-Z0-9]/g, ''), a = f(s.name), b = f(name); return (a === b || (b.length >= 9 && a.startsWith(b))) && (s.length ? Math.abs(s.length - length) <= Math.max(6, length * 0.08) : b.length >= 9); };
+
 export function createWeb({ password = '', aisToken = '', contact: owner = '', pause = 1100, fetcher = fetch, now = Date.now, dir = new URL('./public/', import.meta.url) }) {
   const contact = owner.replace(/[^\x21-\x7e]/g, ''); // kun tegn, der må stå i en forespørgsel
   const files = new Map(readdirSync(dir).map(n => { const data = readFileSync(new URL(n, dir)), type = TYPES[n.split('.').pop()] ?? 'application/octet-stream'; return [`/${n}`, { type, data, zip: /png$/.test(n) ? null : gzipSync(data) }]; }));
@@ -120,12 +125,12 @@ export function createWeb({ password = '', aisToken = '', contact: owner = '', p
   const listState = () => ({ state: list ? 'ok' : listBusy ? 'henter' : 'fejl', n: list?.size ?? 0, at: listAt });
   const mark = x => { const l = x.info.imo && list?.get(imoOf(x.info.imo)); return l ? { ...x, listed: l } : x; };
   // Søgning. Open Waters kan slå op på begyndelsen af et navn og på MMSI. IMO-nummer og kaldesignal findes kun blandt de skibe, serveren selv har set.
-  const met = new Map(), meet = l => { for (const s of l) { const o = met.get(s.id); if (!o || s.t >= o.t) { met.delete(s.id); met.set(s.id, { ...s, info: { ...o?.info, ...JSON.parse(JSON.stringify(s.info)) } }); } } while (met.size > 20000) met.delete(met.keys().next().value); return l; };
+  const met = new Map(), meet = l => { for (const s of l) { const o = met.get(s.id); if (!o || s.t >= o.t) { met.delete(s.id); met.set(s.id, { ...s, info: { ...o?.info, ...JSON.parse(JSON.stringify(s.info)) } }); } } for (const id of met.keys()) { if (met.size <= 20000) break; if (![...top.values()].includes(id)) met.delete(id); } return l; };
   const answers = new Map(); let spent = [];
-  /** Højst 60 opslag i minuttet for alle brugere tilsammen, og det samme opslag gentages ikke med det samme. */
-  function look(path, life, room = 60) {
+  /** Højst 50 søgninger i minuttet for alle brugere tilsammen, og det samme opslag gentages ikke med det samme. */
+  function look(path, life, room = 50, group = '') {
     const old = answers.get(path); if (old && now() - old.at < life) return old.got;
-    const kind = path.includes('/track') ? 'spor' : 'opslag'; spent = spent.filter(x => now() - x.at < MIN); if (spent.filter(x => x.kind === kind).length >= room) throw new Bad(429, 'Der søges meget lige nu. Vent et minut.');
+    const kind = path.includes('/track') ? 'spor' : group || 'opslag'; spent = spent.filter(x => now() - x.at < MIN); if (spent.filter(x => x.kind === kind).length >= room) throw new Bad(429, 'Der søges meget lige nu. Vent et minut.');
     spent.push({ kind, at: now() });
     const got = (async () => {
       const r = await fetcher(`https://ais.openwaters.io/v1/vessels${path}`, { signal: AbortSignal.timeout(15_000), headers: { 'User-Agent': `sejlads/1.0 (${contact})`, ...(aisToken ? { Authorization: `Bearer ${aisToken}` } : {}) } });
@@ -152,6 +157,32 @@ export function createWeb({ password = '', aisToken = '', contact: owner = '', p
     const first = aisNames(raw).map(flat), order = s => (flat(s.info.callsign ?? '') === key || first.includes(flat(s.name)) ? 0 : first.some(n => flat(s.name).startsWith(n)) ? 1 : 2);
     if (!one.size && failed) throw new Bad(failed.includes('minut') ? 429 : 502, failed);
     return { by, ships: [...one.values()].filter(s => inKind(s, type)).sort((a, b) => order(a) - order(b) || b.t - a.t).slice(0, 50).map(mark) };
+  }
+  // Top 10-skibene i hele verden. Navnene slås op ét ad gangen første gang, og derefter spørges der kun til de fundne skibe, ti ad gangen.
+  const top = new Map(), gone = new Map(), hints = new Map(); let wanted = -Infinity, first = '', working = null, round = -Infinity;
+  const rest = ms => new Promise(r => setTimeout(r, ms)), left = () => TOP.filter(x => !top.has(x[0]) && !(now() - (gone.get(x[0]) ?? -Infinity) < 6 * HOUR));
+  const resolve = async x => { for (const type of x[3] ? [`&type=${x[3]}`, ''] : ['']) { const s = meet(readShips((await look(`?q=${encodeURIComponent(x[1])}${type}`, MIN, 45, 'top')) ?? { features: [] })).filter(s => isTop(x, s)).sort((a, b) => b.t - a.t)[0]; if (s) { top.set(x[0], s.id); return; } } gone.set(x[0], now()); };
+  const work = () => working ??= (async () => {
+    let bad = 0;
+    while (now() - wanted < 2 * MIN && bad < 5) {
+      const l = left(), x = l.find(x => x[0] === first) ?? l[0];
+      try {
+        if (hints.size) { // browserens gæt på MMSI. Navn og længde skal stadig passe
+          const some = [...hints].slice(0, 10); for (const [id] of some) hints.delete(id);
+          const got = meet(readShips((await look(`?mmsi=${some.map(h => h[1]).join()}&max_age=all`, MIN, 45, 'top')) ?? { features: [] })); for (const [id, m] of some) { const s = got.find(s => s.id === m); if (s && isTop(TOP.find(x => x[0] === id), s)) { top.set(id, m); gone.delete(id); } }
+        } else if (x) await resolve(x);
+        else if (now() - round > 5 * MIN) { round = now(); const ids = [...top.values()]; for (let i = 0; i < ids.length; i += 10) { meet(readShips((await look(`?mmsi=${ids.slice(i, i + 10).join()}&max_age=all`, MIN, 45, 'top')) ?? { features: [] })); await rest(pause * 4); } }
+        else return;
+        bad = 0;
+      } catch (e) { if (e.status !== 429) { bad++; console.error('Top 10:', e.message); } await rest(pause * 5); }
+      await rest(pause);
+    }
+  })().finally(() => { working = null; });
+  async function best(q) {
+    if (!contact) throw new Bad(501, 'AIS er ikke sat til'); wanted = now(); const f = q.get('first') ?? '', known = () => !f || top.has(f) || gone.has(f) || !TOP.some(x => x[0] === f); if (f) first = f;
+    for (const h of (q.get('ids') ?? '').slice(0, 8000).split(',')) { const [, id, m] = h.match(/^([\w-]+):(\d{9})$/) ?? []; if (id && !top.has(id) && TOP.some(x => x[0] === id)) hints.set(id, m); }
+    work(); for (let i = 0; i < 40 && (!known() || (i < 8 && !top.size && left().length)); i++) await rest(Math.min(200, pause)); await Promise.race([lists(), rest(1000)]);
+    return { ships: [...top].flatMap(([id, mmsi]) => { const s = met.get(mmsi); return s ? [{ ...mark(s), top: id }] : []; }), missing: TOP.map(x => x[0]).filter(id => !top.has(id) && gone.has(id)), left: left().length };
   }
   /** Alt om ét skib og dets spor det seneste døgn. */
   async function vessel(q) {
@@ -214,6 +245,7 @@ export function createWeb({ password = '', aisToken = '', contact: owner = '', p
       if (u.pathname === '/api/hent') { const zip = await get(u.searchParams.get('u') ?? ''); return zipped ? send(200, TYPES.json, zip, { 'Content-Encoding': 'gzip' }) : send(200, TYPES.json, gunzipSync(zip)); }
       if (u.pathname === '/api/skibe') return send(200, TYPES.json, await ships(u.searchParams).then(l => JSON.stringify({ ships: l, list: listState() })));
       if (u.pathname === '/api/find') return send(200, TYPES.json, JSON.stringify(await find(u.searchParams)));
+      if (u.pathname === '/api/top') return send(200, TYPES.json, JSON.stringify(await best(u.searchParams)));
       if (u.pathname === '/api/skib') return send(200, TYPES.json, JSON.stringify(await vessel(u.searchParams)));
       if (u.pathname === '/tjek') return send(200, TYPES.html, await check(), { 'Content-Security-Policy': CSP });
       const f = files.get(u.pathname === '/' ? '/index.html' : u.pathname); if (!f) throw new Bad(404, 'Findes ikke');
