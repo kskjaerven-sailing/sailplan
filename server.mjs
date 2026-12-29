@@ -79,6 +79,26 @@ export const WATERS = [[54, 8, 58.5, 16], [53.5, 16, 60.8, 30.5], [50.5, -2, 62,
 /** Deler et område i så få felter som muligt, der hver især må spørges på i ét kald. */
 export const cells = ([s, w, n, e], room) => { const rows = Math.ceil((n - s) / Math.sqrt(room)), h = (n - s) / rows, cols = Math.ceil((e - w) * h / room), b = (e - w) / cols, r = v => Math.round(v * 1000) / 1000; return Array.from({ length: rows * cols }, (_, i) => { const y = Math.floor(i / cols), x = i % cols; return [r(s + y * h), r(w + x * b), r(s + (y + 1) * h), r(w + (x + 1) * b)]; }); };
 
+/** Spisesteder ved havnene fra OpenStreetMap (ODbL). To servere, der er åbne for alle; den næste bruges, når den første ikke svarer. */
+const EAT = ['https://ovp.dresel.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+const eatery = 'nwr[amenity~"^(restaurant|cafe|fast_food|bar|pub|ice_cream)$"][name]';
+export const eatQuery = (lat, lon) => `[out:json][timeout:25];nwr[leisure=marina](around:3500,${lat},${lon})->.m;.m out tags center 40;${eatery}(around.m:800);out tags center 250;${eatery}(around:800,${lat},${lon});out tags center 150;`;
+const link = v => { const t = String(v ?? '').split(';')[0].trim(); if (!t) return undefined; try { const u = new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`); return /^https?:$/.test(u.protocol) && u.hostname.includes('.') ? u.href : undefined; } catch { return undefined; } };
+const metres = (a, b, c, d) => Math.hypot((a - c) * 111195, (b - d) * 111195 * Math.cos((a + c) / 2 * Math.PI / 180));
+/** Svaret som en kort liste med det nærmeste først. Felter, der mangler, er ukendte og gættes ikke. */
+export function readEat(body, lat, lon) {
+  if (!Array.isArray(body?.elements) || /error/i.test(body.remark ?? '')) throw new Error('Uventet svar fra OpenStreetMap');
+  const at = e => [num(e.lat ?? e.center?.lat), num(e.lon ?? e.center?.lon)], some = (t, ...k) => k.map(x => t[x]).find(v => v), one = new Map();
+  for (const e of body.elements) { const [la, lo] = at(e); if (la !== null && lo !== null && e.tags) one.set(`${e.type[0]}${e.id}`, { t: e.tags, la, lo }); }
+  const all = [...one], harbours = all.filter(([, e]) => e.t.leisure === 'marina').map(([, e]) => ({ name: word(some(e.t, 'name', 'seamark:name')) ?? 'Havn', lat: e.la, lon: e.lo })).sort((a, b) => metres(lat, lon, a.lat, a.lon) - metres(lat, lon, b.lat, b.lon));
+  const places = all.filter(([, e]) => e.t.amenity && word(e.t.name) && !e.t['disused:amenity']).map(([id, { t, la, lo }]) => {
+    const h = harbours.map(h => [metres(la, lo, h.lat, h.lon), h.name]).sort((a, b) => a[0] - b[0])[0], street = [some(t, 'addr:street'), some(t, 'addr:housenumber')].filter(Boolean).join(' ');
+    return JSON.parse(JSON.stringify({ id, name: word(t.name), kind: t.amenity, food: String(t.cuisine ?? '').split(/[;,]/).map(x => x.trim()).filter(x => /^[\p{L}_ -]{2,30}$/u.test(x)).slice(0, 3), lat: la, lon: lo, metres: Math.round(h ? h[0] : metres(la, lo, lat, lon)), harbour: h?.[1], street: word(street), city: word(t['addr:city']),
+      phone: String(some(t, 'phone', 'contact:phone', 'contact:mobile') ?? '').split(/[;,]/)[0].replace(/[^+\d ()-]/g, '').trim().slice(0, 24) || undefined, web: link(some(t, 'website', 'contact:website', 'url')), book: link(some(t, 'reservation:website', 'website:booking', 'website:reservation', 'contact:booking', 'booking:website')), hours: String(t.opening_hours ?? '').slice(0, 160) || undefined, outside: /^(yes|terrace|garden|pedestrian_zone|sidewalk)$/.test(t.outdoor_seating ?? '') || undefined }));
+  }).filter(p => p.metres <= 1500).sort((a, b) => a.metres - b.metres).slice(0, 120);
+  return { harbours: harbours.slice(0, 20), places };
+}
+
 export function createWeb({ password = '', aisToken = '', contact: owner = '', pause = 1100, fetcher = fetch, now = Date.now, dir = new URL('./public/', import.meta.url) }) {
   const contact = owner.replace(/[^\x21-\x7e]/g, ''); // kun tegn, der må stå i en forespørgsel
   const files = new Map(readdirSync(dir).map(n => { const data = readFileSync(new URL(n, dir)), type = TYPES[n.split('.').pop()] ?? 'application/octet-stream'; return [`/${n}`, { type, data, zip: /png$/.test(n) ? null : gzipSync(data) }]; }));
@@ -230,6 +250,24 @@ export function createWeb({ password = '', aisToken = '', contact: owner = '', p
     const cx = (w + e) / 2, cy = (s + n) / 2;
     return [...fleet.values()].filter(x => x.lon >= w && x.lon <= e && x.lat >= s && x.lat <= n).map(mark).filter(x => !few || x.listed).sort((x, y) => !!y.listed - !!x.listed || Math.hypot(x.lon - cx, x.lat - cy) - Math.hypot(y.lon - cx, y.lat - cy)).slice(0, 250);
   }
+  // Spisesteder gemmes i en uge, og en server, der har travlt, får fred i ti minutter.
+  const meals = new Map(), tired = new Map(); let mealsAsked = [];
+  async function eat(q) {
+    const [lat, lon] = ['lat', 'lon'].map(k => (q.get(k) ? Math.round(Number(q.get(k)) * 200) / 200 : NaN)); if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < 34 || lat > 72 || lon < -25 || lon > 45) throw new Bad(400, 'Stedet er uden for Europa');
+    const key = `${lat},${lon}`, old = meals.get(key); if (old && (old.busy || now() - old.at < 7 * 24 * HOUR)) return old.got;
+    mealsAsked = mealsAsked.filter(t => now() - t < MIN); if (mealsAsked.length >= 12) { if (old) return old.got; throw new Bad(429, 'Der søges meget lige nu. Vent et minut.'); } mealsAsked.push(now());
+    const o = { at: now(), busy: true }; o.got = (async () => {
+      for (const u of EAT) {
+        if (now() - (tired.get(u) ?? -Infinity) < 10 * MIN) continue;
+        try {
+          const r = await fetcher(u, { method: 'POST', body: new URLSearchParams({ data: eatQuery(lat, lon) }), signal: AbortSignal.timeout(28_000), headers: { 'User-Agent': `Sejlads/1.0 ${contact || 'dk.skjaerven.sejlads'}` } });
+          if (!r.ok) throw new Error(`svarede ${r.status}`); return readEat(await r.json(), lat, lon);
+        } catch (e) { tired.set(u, now()); console.error('Spisesteder:', new URL(u).hostname, e.message); }
+      }
+      if (old) return old.got; throw new Bad(502, 'Spisestederne kan ikke hentes lige nu');
+    })();
+    o.got.then(() => { o.busy = false; }, () => { if (meals.get(key) === o) meals.delete(key); }); meals.set(key, o); if (meals.size > 400) meals.delete(meals.keys().next().value); return o.got;
+  }
   /** Spørger hver kilde om et sted i Øresund og viser, om svaret kan bruges. */
   async function check() {
     const json = async u => JSON.parse(gunzipSync(await get(u)));
@@ -240,6 +278,7 @@ export function createWeb({ password = '', aisToken = '', contact: owner = '', p
       ['Advarsler (Søfartsstyrelsen)', async () => count(await json('https://niord.dma.dk/rest/public/v1/messages?lang=da&domain=niord-nw&domain=niord-fe'), 'advarsler')],
       ['Skibe i Øresund (Open Waters)', async () => { const l = await ships(new URLSearchParams({ w: 12.4, s: 55.7, e: 12.9, n: 56.1 })); if (!l.length) throw new Error('ingen skibe'); return `${l.length} skibe`; }],
       ['Skibssøgning (Open Waters)', async () => { const l = (await find(new URLSearchParams({ q: 'NORDIC PEARL' }))).ships; if (!l.length) throw new Error('fandt ikke Nordic Pearl'); return `${l[0].name} set ${new Date(l[0].t).toLocaleString('da-DK', { timeZone: 'Europe/Copenhagen', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}`; }],
+      ['Spisesteder i Ebeltoft (OpenStreetMap)', async () => { const l = await eat(new URLSearchParams({ lat: 56.195, lon: 10.675 })); if (!l.places.length) throw new Error('ingen steder'); return `${l.places.length} steder ved ${l.harbours.length} havne`; }],
       ['Skyggeflåden (OpenSanctions)', async () => { await lists(); if (!list) throw new Error('listen kunne ikke hentes'); const all = [...list.values()], n = all.filter(x => x.shadow).length; if (!n) throw new Error('ingen skibe er mærket som skyggeflåde'); return `${n} skibe i skyggeflåden og ${all.length - n} andre sanktionerede`; }],
     ];
     const rows = await Promise.all(all.map(async ([name, f]) => { try { return [name, true, await f()]; } catch (e) { return [name, false, String(e.message)]; } })), esc = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), bad = rows.filter(x => !x[1]).length;
@@ -267,6 +306,7 @@ export function createWeb({ password = '', aisToken = '', contact: owner = '', p
       if (u.pathname.startsWith('/api/') && !['same-origin', undefined].includes(req.headers['sec-fetch-site'])) throw new Bad(403, 'Kun for appen');
       if (u.pathname === '/api/hent') { const zip = await get(u.searchParams.get('u') ?? ''); return zipped ? send(200, TYPES.json, zip, { 'Content-Encoding': 'gzip' }) : send(200, TYPES.json, gunzipSync(zip)); }
       if (u.pathname === '/api/skibe') return send(200, TYPES.json, await ships(u.searchParams).then(l => JSON.stringify({ ships: l, list: listState() })));
+      if (u.pathname === '/api/mad') return send(200, TYPES.json, JSON.stringify(await eat(u.searchParams)));
       if (u.pathname === '/api/find') return send(200, TYPES.json, JSON.stringify(await find(u.searchParams)));
       if (u.pathname === '/api/top') return send(200, TYPES.json, JSON.stringify(await best(u.searchParams)));
       if (u.pathname === '/api/skygge') return send(200, TYPES.json, JSON.stringify(await shadow()));
