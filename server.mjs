@@ -101,7 +101,7 @@ export function readEat(body, lat, lon) {
 
 export function createWeb({ password = '', aisToken = '', contact: owner = '', pause = 1100, fetcher = fetch, now = Date.now, dir = new URL('./public/', import.meta.url) }) {
   const contact = owner.replace(/[^\x21-\x7e]/g, ''); // kun tegn, der må stå i en forespørgsel
-  const files = new Map(readdirSync(dir).map(n => { const data = readFileSync(new URL(n, dir)), type = TYPES[n.split('.').pop()] ?? 'application/octet-stream'; return [`/${n}`, { type, data, zip: /png$/.test(n) ? null : gzipSync(data) }]; }));
+  const files = new Map(readdirSync(dir).map(n => { const data = readFileSync(new URL(n, dir)), type = TYPES[n.split('.').pop()] ?? 'application/octet-stream'; return [`/${n}`, { type, data, zip: /png$/.test(n) ? null : gzipSync(data), tag: `W/"${createHash('sha256').update(data).digest('base64url').slice(0, 22)}"` }]; }));
   // Samme spørgsmål stilles kun én gang, uanset hvor mange der bruger appen.
   const kept = new Map(); let bytes = 0;
   const forget = k => { const o = kept.get(k); if (o) { bytes -= o.size; kept.delete(k); } };
@@ -313,7 +313,10 @@ export function createWeb({ password = '', aisToken = '', contact: owner = '', p
       if (u.pathname === '/api/skib') return send(200, TYPES.json, JSON.stringify(await vessel(u.searchParams)));
       if (u.pathname === '/tjek') return send(200, TYPES.html, await check(), { 'Content-Security-Policy': CSP });
       const f = files.get(u.pathname === '/' ? '/index.html' : u.pathname); if (!f) throw new Bad(404, 'Findes ikke');
-      const z = zipped && f.zip; send(200, f.type, z || f.data, { 'Cache-Control': 'no-cache', 'Content-Security-Policy': CSP, 'Permissions-Policy': 'geolocation=(self)', Vary: 'Accept-Encoding', ...(z ? { 'Content-Encoding': 'gzip' } : {}) });
+      // Browseren spørger, om filen er den samme som sidst. Er den det, sendes den ikke igen.
+      const keep = { 'Cache-Control': 'no-cache', ETag: f.tag, Vary: 'Accept-Encoding' };
+      if ((req.headers['if-none-match'] ?? '').split(/,\s*/).some(t => t.replace(/^W\//, '') === f.tag.slice(2))) return send(304, f.type, '', keep);
+      const z = zipped && f.zip; send(200, f.type, z || f.data, { ...keep, 'Content-Security-Policy': CSP, 'Permissions-Policy': 'geolocation=(self)', ...(z ? { 'Content-Encoding': 'gzip' } : {}) });
     } catch (e) {
       if (!(e instanceof Bad)) console.error(e.message);
       if (!res.headersSent) send(e.status || 502, TYPES.json, JSON.stringify({ error: e instanceof Bad ? e.message : 'Kan ikke hentes lige nu' }));
