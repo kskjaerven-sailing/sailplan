@@ -82,7 +82,15 @@ export const cells = ([s, w, n, e], room) => { const rows = Math.ceil((n - s) / 
 /** Spisesteder ved havnene fra OpenStreetMap (ODbL). To servere, der er åbne for alle; den næste bruges, når den første ikke svarer. */
 const EAT = ['https://ovp.dresel.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 const eatery = 'nwr[amenity~"^(restaurant|cafe|fast_food|bar|pub|ice_cream)$"][name]';
-export const eatQuery = (lat, lon) => `[out:json][timeout:25];nwr[leisure=marina](around:3500,${lat},${lon})->.m;.m out tags center 40;${eatery}(around.m:800);out tags center 250;${eatery}(around:800,${lat},${lon});out tags center 150;`;
+export const eatQuery = (lat, lon) => `[out:json][timeout:25];nwr[leisure=marina](around:3500,${lat},${lon})->.m;.m out tags center 40;${eatery}(around.m:800);out tags center 250;${eatery}(around:1200,${lat},${lon});out tags center 700;`;
+const capital = s => s.toLowerCase().replace(/(^|[ -])(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
+/** Kun hele navne, for de slås op på et øjeblik. Der prøves med stort i hvert ord, i det første og som skrevet. */
+export const townQuery = name => { const names = new Set([name, capital(name), name[0].toUpperCase() + name.slice(1).toLowerCase()]); return `[out:json][timeout:25];(${[...names].map(n => `node[name="${n.replace(/[^\p{L}\p{M} .'’-]/gu, '')}"][place~"^(city|town|village|suburb|quarter|neighbourhood|hamlet|island)$"](34,-25,72,45);`).join('')});out 40;`; };
+const RANK = ['city', 'town', 'village', 'suburb', 'island', 'quarter', 'hamlet', 'neighbourhood'];
+export function readTowns(body) {
+  if (!Array.isArray(body?.elements) || /error/i.test(body.remark ?? '')) throw new Error('Uventet svar fra OpenStreetMap');
+  return { towns: body.elements.filter(e => num(e.lat) !== null && num(e.lon) !== null && word(e.tags?.name)).sort((a, b) => RANK.indexOf(a.tags.place) - RANK.indexOf(b.tags.place)).map(e => ({ name: word(e.tags.name), lat: e.lat, lon: e.lon })).slice(0, 20) };
+}
 const link = v => { const t = String(v ?? '').split(';')[0].trim(); if (!t) return undefined; try { const u = new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`); return /^https?:$/.test(u.protocol) && u.hostname.includes('.') ? u.href : undefined; } catch { return undefined; } };
 const metres = (a, b, c, d) => Math.hypot((a - c) * 111195, (b - d) * 111195 * Math.cos((a + c) / 2 * Math.PI / 180));
 /** Svaret som en kort liste med det nærmeste først. Felter, der mangler, er ukendte og gættes ikke. */
@@ -92,8 +100,8 @@ export function readEat(body, lat, lon) {
   for (const e of body.elements) { const [la, lo] = at(e); if (la !== null && lo !== null && e.tags) one.set(`${e.type[0]}${e.id}`, { t: e.tags, la, lo }); }
   const all = [...one], harbours = all.filter(([, e]) => e.t.leisure === 'marina').map(([, e]) => ({ name: word(some(e.t, 'name', 'seamark:name')) ?? 'Havn', lat: e.la, lon: e.lo })).sort((a, b) => metres(lat, lon, a.lat, a.lon) - metres(lat, lon, b.lat, b.lon));
   const places = all.filter(([, e]) => e.t.amenity && word(e.t.name) && !e.t['disused:amenity']).map(([id, { t, la, lo }]) => {
-    const h = harbours.map(h => [metres(la, lo, h.lat, h.lon), h.name]).sort((a, b) => a[0] - b[0])[0], street = [some(t, 'addr:street'), some(t, 'addr:housenumber')].filter(Boolean).join(' ');
-    return JSON.parse(JSON.stringify({ id, name: word(t.name), kind: t.amenity, food: String(t.cuisine ?? '').split(/[;,]/).map(x => x.trim()).filter(x => /^[\p{L}_ -]{2,30}$/u.test(x)).slice(0, 3), lat: la, lon: lo, metres: Math.round(h ? h[0] : metres(la, lo, lat, lon)), harbour: h?.[1], street: word(street), city: word(t['addr:city']),
+    const h = harbours.map(h => [metres(la, lo, h.lat, h.lon), h.name]).sort((a, b) => a[0] - b[0])[0], close = h && h[0] <= 1500 /* er havnen længere væk, er det byen, man har valgt */, street = [some(t, 'addr:street'), some(t, 'addr:housenumber')].filter(Boolean).join(' ');
+    return JSON.parse(JSON.stringify({ id, name: word(t.name), kind: t.amenity, food: String(t.cuisine ?? '').split(/[;,]/).map(x => x.trim()).filter(x => /^[\p{L}_ -]{2,30}$/u.test(x)).slice(0, 3), lat: la, lon: lo, metres: Math.round(close ? h[0] : metres(la, lo, lat, lon)), harbour: close ? h[1] : undefined, street: word(street), city: word(t['addr:city']),
       phone: String(some(t, 'phone', 'contact:phone', 'contact:mobile') ?? '').split(/[;,]/)[0].replace(/[^+\d ()-]/g, '').trim().slice(0, 24) || undefined, web: link(some(t, 'website', 'contact:website', 'url')), book: link(some(t, 'reservation:website', 'website:booking', 'website:reservation', 'contact:booking', 'booking:website')), hours: String(t.opening_hours ?? '').slice(0, 160) || undefined, outside: /^(yes|terrace|garden|pedestrian_zone|sidewalk)$/.test(t.outdoor_seating ?? '') || undefined }));
   }).filter(p => p.metres <= 1500).sort((a, b) => a.metres - b.metres).slice(0, 120);
   return { harbours: harbours.slice(0, 20), places };
@@ -255,18 +263,29 @@ export function createWeb({ password = '', aisToken = '', contact: owner = '', p
   async function eat(q) {
     const [lat, lon] = ['lat', 'lon'].map(k => (q.get(k) ? Math.round(Number(q.get(k)) * 200) / 200 : NaN)); if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < 34 || lat > 72 || lon < -25 || lon > 45) throw new Bad(400, 'Stedet er uden for Europa');
     const key = `${lat},${lon}`, old = meals.get(key); if (old && (old.busy || now() - old.at < 7 * 24 * HOUR)) return old.got;
-    mealsAsked = mealsAsked.filter(t => now() - t < MIN); if (mealsAsked.length >= 12) { if (old) return old.got; throw new Bad(429, 'Der søges meget lige nu. Vent et minut.'); } mealsAsked.push(now());
-    const o = { at: now(), busy: true }; o.got = (async () => {
-      for (const u of EAT) {
-        if (now() - (tired.get(u) ?? -Infinity) < 10 * MIN) continue;
-        try {
-          const r = await fetcher(u, { method: 'POST', body: new URLSearchParams({ data: eatQuery(lat, lon) }), signal: AbortSignal.timeout(28_000), headers: { 'User-Agent': `Sejlads/1.0 ${contact || 'dk.skjaerven.sejlads'}` } });
-          if (!r.ok) throw new Error(`svarede ${r.status}`); return readEat(await r.json(), lat, lon);
-        } catch (e) { tired.set(u, now()); console.error('Spisesteder:', new URL(u).hostname, e.message); }
-      }
-      if (old) return old.got; throw new Bad(502, 'Spisestederne kan ikke hentes lige nu');
-    })();
+    if (!room()) { if (old) return old.got; throw new Bad(429, 'Der søges meget lige nu. Vent et minut.'); }
+    const o = { at: now(), busy: true }; o.got = osm(eatQuery(lat, lon), body => readEat(body, lat, lon)).catch(e => { if (old) return old.got; throw e; });
     o.got.then(() => { o.busy = false; }, () => { if (meals.get(key) === o) meals.delete(key); }); meals.set(key, o); if (meals.size > 400) meals.delete(meals.keys().next().value); return o.got;
+  }
+  /** Højst tolv opslag i minuttet for alle brugere tilsammen. */
+  const room = () => { mealsAsked = mealsAsked.filter(t => now() - t < MIN); if (mealsAsked.length >= 12) return false; mealsAsked.push(now()); return true; };
+  async function osm(query, read) {
+    for (const u of EAT) {
+      if (now() - (tired.get(u) ?? -Infinity) < 10 * MIN) continue;
+      try {
+        const r = await fetcher(u, { method: 'POST', body: new URLSearchParams({ data: query }), signal: AbortSignal.timeout(28_000), headers: { 'User-Agent': `Sejlads/1.0 ${contact || 'dk.skjaerven.sejlads'}` } });
+        if (!r.ok) throw new Error(`svarede ${r.status}`); return read(await r.json());
+      } catch (e) { tired.set(u, now()); console.error('OpenStreetMap:', new URL(u).hostname, e.message); }
+    }
+    throw new Bad(502, 'OpenStreetMap kan ikke svare lige nu');
+  }
+  /** Små byer og bydele, der ikke står på appens egen liste. Kun når brugeren selv beder om det. */
+  const spots = new Map();
+  async function town(q) {
+    const name = (q.get('q') ?? '').trim().replace(/\s+/g, ' '); if (!/^[\p{L}][\p{L}\p{M} .'’-]{1,49}$/u.test(name)) throw new Bad(400, 'Skriv navnet på en by');
+    const key = name.toLowerCase(), old = spots.get(key); if (old && now() - old.at < 7 * 24 * HOUR) return old.got;
+    if (!room()) throw new Bad(429, 'Der søges meget lige nu. Vent et minut.');
+    const o = { at: now(), got: osm(townQuery(name), readTowns) }; o.got.catch(() => { if (spots.get(key) === o) spots.delete(key); }); spots.set(key, o); if (spots.size > 500) spots.delete(spots.keys().next().value); return o.got;
   }
   /** Spørger hver kilde om et sted i Øresund og viser, om svaret kan bruges. */
   async function check() {
@@ -279,6 +298,7 @@ export function createWeb({ password = '', aisToken = '', contact: owner = '', p
       ['Skibe i Øresund (Open Waters)', async () => { const l = await ships(new URLSearchParams({ w: 12.4, s: 55.7, e: 12.9, n: 56.1 })); if (!l.length) throw new Error('ingen skibe'); return `${l.length} skibe`; }],
       ['Skibssøgning (Open Waters)', async () => { const l = (await find(new URLSearchParams({ q: 'NORDIC PEARL' }))).ships; if (!l.length) throw new Error('fandt ikke Nordic Pearl'); return `${l[0].name} set ${new Date(l[0].t).toLocaleString('da-DK', { timeZone: 'Europe/Copenhagen', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}`; }],
       ['Spisesteder i Ebeltoft (OpenStreetMap)', async () => { const l = await eat(new URLSearchParams({ lat: 56.195, lon: 10.675 })); if (!l.places.length) throw new Error('ingen steder'); return `${l.places.length} steder ved ${l.harbours.length} havne`; }],
+      ['Små byer: Virum (OpenStreetMap)', async () => { const l = (await town(new URLSearchParams({ q: 'Virum' }))).towns; if (!l.length) throw new Error('fandt ikke Virum'); return `${l[0].name} fundet`; }],
       ['Skyggeflåden (OpenSanctions)', async () => { await lists(); if (!list) throw new Error('listen kunne ikke hentes'); const all = [...list.values()], n = all.filter(x => x.shadow).length; if (!n) throw new Error('ingen skibe er mærket som skyggeflåde'); return `${n} skibe i skyggeflåden og ${all.length - n} andre sanktionerede`; }],
     ];
     const rows = await Promise.all(all.map(async ([name, f]) => { try { return [name, true, await f()]; } catch (e) { return [name, false, String(e.message)]; } })), esc = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), bad = rows.filter(x => !x[1]).length;
@@ -307,6 +327,7 @@ export function createWeb({ password = '', aisToken = '', contact: owner = '', p
       if (u.pathname === '/api/hent') { const zip = await get(u.searchParams.get('u') ?? ''); return zipped ? send(200, TYPES.json, zip, { 'Content-Encoding': 'gzip' }) : send(200, TYPES.json, gunzipSync(zip)); }
       if (u.pathname === '/api/skibe') return send(200, TYPES.json, await ships(u.searchParams).then(l => JSON.stringify({ ships: l, list: listState() })));
       if (u.pathname === '/api/mad') return send(200, TYPES.json, JSON.stringify(await eat(u.searchParams)));
+      if (u.pathname === '/api/by') return send(200, TYPES.json, JSON.stringify(await town(u.searchParams)));
       if (u.pathname === '/api/find') return send(200, TYPES.json, JSON.stringify(await find(u.searchParams)));
       if (u.pathname === '/api/top') return send(200, TYPES.json, JSON.stringify(await best(u.searchParams)));
       if (u.pathname === '/api/skygge') return send(200, TYPES.json, JSON.stringify(await shadow()));
